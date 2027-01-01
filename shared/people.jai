@@ -92,13 +92,13 @@ BONES  :: 45;          // and with fingers and all else that holds skin
 ARM_BONES :: 31;       // grip_r, grip_l and the rest of them
 
 Clip  :: struct { name:[24]u8; first,frames:s32; seconds:float; }
-Joint :: struct { at:V3; q:Quat; }
+Pose_Joint :: struct { at:V3; q:Quat; }
 People_Head :: struct { magic:u32; clips,frames,joints,arm_clips,arm_frames,arm_joints:s32; }
 CLIP_RATE :: 30.0;
 clips:     [192] Clip;            // of whole people, and then of the arms
 clip_count,arm_clip_first,arm_clip_count: int;
-clip_joints: [4400*BONES] Joint;
-arm_joints:  [2000*ARM_BONES] Joint;
+clip_joints: [4400*BONES] Pose_Joint;
+arm_joints:  [2000*ARM_BONES] Pose_Joint;
 
 // A family of clips is for what is in the hands.
 FAMILY_LONG :: 0; FAMILY_PISTOL :: 1; FAMILY_EMPTY :: 2;
@@ -127,20 +127,20 @@ people_open :: ()->bool {
     file:=find_file("people"); h:People_Head; at:=size_of(People_Head);
     if !file || !read_file(file,*h,at) || h.magic!=0x504f5345 || h.joints!=BONES || h.arm_joints!=ARM_BONES || h.clips+h.arm_clips>clips.count || h.frames*BONES>clip_joints.count || h.arm_frames*ARM_BONES>arm_joints.count { print("people.bin is missing\n"); return false; }
     n:=(h.clips+h.arm_clips)*size_of(Clip); if !read_file(file,clips.data,n,at) return false; at+=n;
-    n=h.frames*BONES*size_of(Joint); if !read_file(file,clip_joints.data,n,at) return false; at+=n;
-    if !read_file(file,arm_joints.data,h.arm_frames*ARM_BONES*size_of(Joint),at) return false;
+    n=h.frames*BONES*size_of(Pose_Joint); if !read_file(file,clip_joints.data,n,at) return false; at+=n;
+    if !read_file(file,arm_joints.data,h.arm_frames*ARM_BONES*size_of(Pose_Joint),at) return false;
     clip_count=h.clips; arm_clip_first=h.clips; arm_clip_count=h.arm_clips;
     families:=string.["long","pistol","empty"];
     for family:0..2 for name,g:GAIT_NAMES gait_clips[family][g]=clip_find(tprint(name,families[family]),0,clip_count);
     for name,d:DEED_NAMES deed_clips[d]=clip_find(name,0,clip_count);
     return true;
 }
-clip_joint :: (clip:int,time:float,loop:bool,joint:int)->Joint {
+clip_joint :: (clip:int,time:float,loop:bool,joint:int)->Pose_Joint {
     c:=*clips[clip]; t:=max(time,0);
     if loop && c.seconds>0 t=fmod(t,c.seconds);
     f:=min(t*CLIP_RATE,cast(float)(c.frames-1)); i:=cast(int)f; j:=min(i+1,c.frames-1); f-=cast(float)i;
     a:=*clip_joints[(c.first+i)*BONES+joint]; b:=*clip_joints[(c.first+j)*BONES+joint];
-    r:Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r;
+    r:Pose_Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r;
 }
 
 //
@@ -166,7 +166,7 @@ layer_play :: (l:*Layer,clip:s16,loop:bool,dt:float,rate:float,at:float=-1) {
     if at>=0 l.time=at;
     l.fade=max(0,l.fade-dt/LAYER_FADE);
 }
-layer_joint :: (l:*Layer,joint:int)->Joint {
+layer_joint :: (l:*Layer,joint:int)->Pose_Joint {
     r:=clip_joint(l.clip,l.time,l.loop,joint); if l.fade<=0 || l.was<0 return r;
     o:=clip_joint(l.was,l.was_time,l.was_loop,joint); r.at=v_mix(r.at,o.at,l.fade); r.q=q_near(r.q,o.q,l.fade); return r;
 }
@@ -243,11 +243,11 @@ body_frame :: (s:*Body_State,at:V3,turn:Quat)->Body_Frame {
     f.lean=axis_q(-s.lean,0); // their own ahead is +Z, so up is a turn around -X
     return f;
 }
-body_upper :: (f:*Body_Frame,j:Joint)->Joint {
-    r:Joint; v:=v_add(v_add(j.at,f.shift),f.hips,-1);
+body_upper :: (f:*Body_Frame,j:Pose_Joint)->Pose_Joint {
+    r:Pose_Joint; v:=v_add(v_add(j.at,f.shift),f.hips,-1);
     r.at=v_add(f.at,rot(f.turn,v_add(f.hips,rot(f.lean,v)))); r.q=compose_q(f.turn,compose_q(f.lean,j.q)); return r;
 }
-body_lower :: (f:*Body_Frame,j:Joint)->Joint { r:Joint; r.at=v_add(f.at,rot(f.turn,j.at)); r.q=compose_q(f.turn,j.q); return r; }
+body_lower :: (f:*Body_Frame,j:Pose_Joint)->Pose_Joint { r:Pose_Joint; r.at=v_add(f.at,rot(f.turn,j.at)); r.q=compose_q(f.turn,j.q); return r; }
 
 // Where somebody stands, sits or hangs, and which way their ahead points
 body_place :: (p:*Walker,a:*Act,id:u32)->V3,Quat {

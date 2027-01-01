@@ -2,4 +2,4 @@ kind gamemode
 name DeadZone
 about A last-one-standing match for up to 190 in a county of its own, with cars, gas and houses to search
 license MIT
-version 1
+version 2

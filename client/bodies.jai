@@ -6,7 +6,7 @@
 Body_Head   :: struct { magic:u32; sets,rigs,bones,models,parts,sockets,moves,frames,order,corners:s32; }
 Body_Set    :: struct { name:[20]u8; }
 Body_Rig    :: struct { name:[28]u8; first,count:s32; }
-Body_Bone   :: struct { rest,back:Joint; }               // back: from the world to the bone, when it was made
+Body_Bone   :: struct { rest,back:Pose_Joint; }               // back: from the world to the bone, when it was made
 Body_Model  :: struct { name:[28]u8; rig,first,count:s32; low,high:V3; }
 Body_Part   :: struct { set,glass,first,count:s32; }
 Body_Socket :: struct { model,which:s32; at:V3; }        // 0 muzzle, 1 where cases come out, 2 the left hand
@@ -19,7 +19,7 @@ body_models:  [192] Body_Model;
 body_parts:   [256] Body_Part;
 body_sockets: [64] Body_Socket;
 body_moves:   [8] Clip;                // of the parachute
-chute_joints: [2400] Joint;
+chute_joints: [2400] Pose_Joint;
 body_looks:   [16] Pictures;
 bodies_ready: bool;
 
@@ -31,7 +31,7 @@ bodies_open :: ()->bool {
     take :: (file:s32,to:*void,bytes:int,at:*int)->bool { if !read_file(file,to,bytes,at.*) return false; at.*+=bytes; return true; }
     if !take(file,body_sets.data,h.sets*size_of(Body_Set),*at) || !take(file,body_rigs.data,h.rigs*size_of(Body_Rig),*at) || !take(file,body_rest.data,h.bones*size_of(Body_Bone),*at) ||
         !take(file,body_models.data,h.models*size_of(Body_Model),*at) || !take(file,body_parts.data,h.parts*size_of(Body_Part),*at) || !take(file,body_sockets.data,h.sockets*size_of(Body_Socket),*at) ||
-        !take(file,body_moves.data,h.moves*size_of(Clip),*at) || !take(file,chute_joints.data,h.frames*size_of(Joint),*at) || !take(file,card_body_order.data,h.order*4,*at) ||
+        !take(file,body_moves.data,h.moves*size_of(Clip),*at) || !take(file,chute_joints.data,h.frames*size_of(Pose_Joint),*at) || !take(file,card_body_order.data,h.order*4,*at) ||
         !take(file,card_body_corners.data,h.corners*size_of(Card_Body_Corner),*at) { print("bodies.bin cannot be read\n"); return false; }
     upload("card_body_order",0,h.order); upload("card_body_corners",0,h.corners);
     for i:0..cast(int)h.sets-1 body_looks[i]=look_named(text_of(body_sets[i].name));
@@ -64,7 +64,7 @@ bone_count: int;
 bodies_begin :: () { body_wish_count=0; bone_count=0; }
 bones_take :: (n:int)->int { if bone_count+n>CARD_BONES return -1; at:=bone_count; bone_count+=n; return at; }
 // The bone `of` of a rig is now at j.
-bone_set :: (card:int,of:int,j:Joint) {
+bone_set :: (card:int,of:int,j:Pose_Joint) {
     b:=*body_rest[of].back; q:=compose_q(j.q,b.q); p:=v_add(j.at,rot(j.q,b.at));
     c:=*card_bones[card]; c.turn=.{q[0],q[1],q[2],q[3]}; c.at=.{p[0],p[1],p[2],1};
 }

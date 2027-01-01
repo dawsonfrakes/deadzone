@@ -27,7 +27,7 @@ person_draw :: (id:u32,p:*Walker,a:*Act,f:*Fighter,mode:Body_Mode) {
     at,turn:=body_place(p,a,id); s:=*body_states[id]; body_step(s,p,a,min(delta,0.1));
     sex:=cast(int)(id&1); rig:=*body_rigs[body_models[wear_models[sex][0]].rig]; first:=bones_take(BONES); if first<0 return;
     fr:=body_frame(s,at,turn); d2:=(at[0]-camera.position.x)*(at[0]-camera.position.x)+(at[2]-camera.position.z)*(at[2]-camera.position.z);
-    fine:=d2<60*60; grips:[2]Joint; chest,hand,hand_l:Joint;
+    fine:=d2<60*60; grips:[2]Pose_Joint; chest,hand,hand_l:Pose_Joint;
     for j:0..BONES-1 {
         if !fine && j>JOINTS { // fingers from afar go with the hand
             host:=finger_host(j); if host { card_bones[first+j]=card_bones[first+host]; continue; }
@@ -60,7 +60,7 @@ person_draw :: (id:u32,p:*Walker,a:*Act,f:*Fighter,mode:Body_Mode) {
 finger_host :: (j:int)->int { // the hand that it belongs to, in the order of .pack/bake_people.py
     if j>=24 && j<=33 return J_HAND_L; if j>=35 return J_HAND_R; return 0;
 }
-held_draw :: (a:*Act,right:*Joint,left:*Joint,mode:Body_Mode,id:u32) {
+held_draw :: (a:*Act,right:*Pose_Joint,left:*Pose_Joint,mode:Body_Mode,id:u32) {
     body_hands[id]=right.at;
     if a.throwing || a.ready_throw {
         if !a.throwing || a.throw_tick<cast(float)THROW_RELEASE[a.throw_kind] thing_add(item_models[16+a.throw_kind],right.at,right.q,mode); return;
@@ -115,13 +115,13 @@ Arm_Deed :: enum { RELOAD_RIFLE :: 16; RELOAD_HEAVY :: 18; RELOAD_PISTOL :: 20; 
 arm_clips: [37] s16;
 Arms :: struct { hold:Layer; sway,sway_to:V3; sprint,bob,land:float; gun:u32; drawn:float; muzzle:V3; live:bool; }
 arms: Arms;
-arm_sample :: (clip:int,time:float,loop:bool,joint:int)->Joint {
+arm_sample :: (clip:int,time:float,loop:bool,joint:int)->Pose_Joint {
     c:=*clips[clip]; t:=max(time,0); if loop && c.seconds>0 t=fmod(t,c.seconds);
     f:=min(t*CLIP_RATE,cast(float)(c.frames-1)); i:=cast(int)f; j:=min(i+1,cast(int)c.frames-1); f-=cast(float)i;
     a:=*arm_joints[(cast(int)c.first+i)*ARM_BONES+joint]; b:=*arm_joints[(cast(int)c.first+j)*ARM_BONES+joint];
-    r:Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r;
+    r:Pose_Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r;
 }
-joint_mix :: (a:Joint,b:Joint,f:float)->Joint { if f<=0 return a; if f>=1 return b; r:Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r; }
+joint_mix :: (a:Pose_Joint,b:Pose_Joint,f:float)->Pose_Joint { if f<=0 return a; if f>=1 return b; r:Pose_Joint; r.at=v_mix(a.at,b.at,f); r.q=q_near(a.q,b.q,f); return r; }
 SIGHT_LINE :: float.[0, 0.162,0.131,0.156,0.118,0.162,0.110,0.110,0.110];      // over the grip of each gun
 arms_draw :: (p:*Walker,a:*Act,f:*Fighter) {
     r:=*arms; dt:=min(delta,0.1); n:=a.gun; if !r.live { r.*=.{}; r.live=true; r.gun=n; r.drawn=1; }
@@ -157,7 +157,7 @@ arms_draw :: (p:*Walker,a:*Act,f:*Fighter) {
     q:=compose_q(compose_q(axis_q(yaw+r.sway[0]*quiet,1),axis_q(pitch+r.sway[1]*quiet+kick*0.035*(1-0.5*a.arm)-lower,0)),Q_TURNED);
     shift:V3=.[bx,by-r.land*quiet-lower*0.3,-0.045*kick*(1-0.4*a.arm)]; base:=v_add(eye,rot(q,shift));
 
-    rig:=*body_rigs[body_models[arms_models[0]].rig]; first:=bones_take(ARM_BONES); if first<0 return; grips:[2]Joint;
+    rig:=*body_rigs[body_models[arms_models[0]].rig]; first:=bones_take(ARM_BONES); if first<0 return; grips:[2]Pose_Joint;
     fa:=family*4; time:=r.hold.time;
     // Aiming straightens the gun, so that one looks along its sights
     meet:=n && n<=CALIBERS && aim>0; lines:=SIGHT_LINE; seen:V3; straight:Quat; if meet { g:=arm_sample(arm_clips[fa+1],time,true,0); seen=v_add(g.at,rot(g.q,.[0,lines[n],0])); straight=.[-g.q[0],-g.q[1],-g.q[2],g.q[3]]; }
@@ -167,7 +167,7 @@ arms_draw :: (p:*Walker,a:*Act,f:*Fighter) {
         if a.ready_throw x=joint_mix(x,arm_sample(arm_clips[cast(int)Arm_Deed.THROW],0.1,false,j),0.8);
         if aim>0 { y:=arm_sample(arm_clips[fa+1],time,true,j); if meet { y.at=rot(straight,v_add(y.at,seen,-1)); y.at[2]+=seen[2]; y.q=compose_q(straight,y.q); } x=joint_mix(x,y,aim); }
         if over>0 x=joint_mix(x,arm_sample(arm_clips[deed],at,false,j),over);
-        w:Joint; w.at=v_add(base,rot(q,x.at)); w.q=compose_q(q,x.q); bone_set(first+j,cast(int)rig.first+j,w); if j<2 grips[j]=w;
+        w:Pose_Joint; w.at=v_add(base,rot(q,x.at)); w.q=compose_q(q,x.q); bone_set(first+j,cast(int)rig.first+j,w); if j<2 grips[j]=w;
     }
     sleeves:=SHIRT_TINTS; body_add(arms_models[0],first,.HAND); body_add(arms_models[1],first,.HAND,sleeves[(net_id*5)%8]); if net_id%3==0 body_add(arms_models[2],first,.HAND);
     held_draw(a,*grips[0],*grips[1],.HAND,net_id); r.muzzle=body_hands[net_id];
