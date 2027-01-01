@@ -2,7 +2,7 @@
 // Keys and mouse into a command. The mouse turns the picture at once, and each tick sends what was asked for since the last one.
 //
 
-CLIENT_KEYS :: string.["SPRINT","Shift","JUMP","Space","STEADY","Ctrl","CROUCH","C","PRONE","Z","FIRE","Mouse1","AIM","Mouse2","RELOAD","R","INSPECT","L","USE","F","BANDAGE","Q","MEDKIT","E","STANCE","H",
+CLIENT_KEYS :: string.["MOVE_FORWARD","W","MOVE_BACK","S","MOVE_LEFT","A","MOVE_RIGHT","D","SPRINT","Shift","JUMP","Space","STEADY","Ctrl","CROUCH","C","PRONE","Z","FIRE","Mouse1","AIM","Mouse2","RELOAD","R","INSPECT","L","USE","F","BANDAGE","Q","MEDKIT","E","STANCE","H",
     "SLOT_1","1","SLOT_2","2","SLOT_3","3","HANDS","4","BINOCULARS","5","KEEP_GOING","G","HORN","J","IGNITION","K","CAMERA","T","FREE_LOOK","Alt","MAP","M","INVENTORY","Tab","HIDE_DISPLAY","O","EMOTE","Y","PANEL","P"];
 Action :: enum { SPRINT; JUMP; STEADY; CROUCH; PRONE; FIRE; AIM; RELOAD; INSPECT; USE; BANDAGE; MEDKIT; STANCE; SLOT_1; SLOT_2; SLOT_3; HANDS; BINOCULARS; KEEP_GOING; HORN; IGNITION; CAMERA; FREE_LOOK; MAP; INVENTORY; HIDE_DISPLAY; EMOTE; PANEL; }
 ACTIONS :: 28;
@@ -109,7 +109,14 @@ controls_cycle :: (step:int) {
 }
 
 input_fresh: bool;                     // the next player_move is not one again
+// The keys to walk with. The engine has none of its own.
+walk_keys :: (input:*Wish) {
+    if key_down("MOVE_FORWARD") input.ahead+=1; if key_down("MOVE_BACK") input.ahead-=1;
+    if key_down("MOVE_RIGHT") input.right+=1; if key_down("MOVE_LEFT") input.right-=1;
+    input.ahead=clamp(input.ahead,-1,1); input.right=clamp(input.right,-1,1);
+}
 client_input :: (input:*Wish) {
+    walk_keys(input);
     if !news_known return;
     m:=*wish; a:=*net_actions; v:=*net_vehicle_input; s:=*action_struck; f:=*net_combat;
     if net_watch { // the dead only choose whom they watch
