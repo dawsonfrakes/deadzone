@@ -3,7 +3,7 @@
 A last-one-standing match as a gamemode for Graybox. Up to 190 drop over Rill County, search its houses, drive its cars, and keep ahead of the gas. Bots fill the empty places.
 
 1. Get `deadzone.zip` from the [latest release](https://github.com/dawsonfrakes/deadzone/releases/latest).
-2. Open the zip, and drag the folder `deadzone` into the folder `gamemodes` of the game. **Start New Game** in the menu has a button that opens it.
+2. Open the zip, and drag the folder `deadzone` into `%LOCALAPPDATA%\Gbox\gamemodes`, or `~/.local/share/Gbox/gamemodes` on Linux. In the menu, **Start New Game** has a button **Folder** above the gamemodes that opens it.
 3. Play it on the map `blank`. It brings its own county.
 
 Only whoever starts the game needs these files. Those who join get everything from there.
