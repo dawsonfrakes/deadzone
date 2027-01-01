@@ -23,33 +23,46 @@ def images(g):
 files = {os.path.basename(f)[:-4]: Glb(f) for f in sorted(glob.glob(os.path.join(things, '*.glb')))}
 whole = {n: Glb(os.path.join(people, n+'.glb')) for n in ('person_a', 'person_b', 'arms', 'parachute')}
 sets, place = [], {}                      # place: where a file's own picture went: set, and uv*scale+offset
-def write(name, three):
-    for what, im in zip(('color', 'normal', 'surface'), three): pictures.write(os.path.join(look, f'{name}_{what}.dds'), im, 'BC5' if what == 'normal' else 'DXT1')
-for n, g in whole.items(): place[n] = (len(sets), (1, 1), (0, 0)); sets.append(n); write(n, [Image.open(io.BytesIO(b)) for b in images(g)])
+def write(name, three, half=False):
+    """half: the print stays sharp, its bumps and its shine get half the size"""
+    for what, im in zip(('color', 'normal', 'surface'), three): pictures.write(os.path.join(look, f'{name}_{what}.dds'), im, 'BC5' if what == 'normal' else 'DXT1', im.size[0]//2 if half and what != 'color' else None)
+def sunlit(im): return Image.fromarray(np.round((np.asarray(im.convert('RGB'))/255.0)**0.78*255).astype('u1'))     # people stand out from the ground, also in the shade
+for n, g in whole.items():
+    three = [Image.open(io.BytesIO(b)) for b in images(g)]; three[0] = sunlit(three[0]) if n != 'parachute' else three[0]
+    place[n] = (len(sets), (1, 1), (0, 0)); sets.append(n); write(n, three)
 want = {}
 for n, g in files.items(): want.setdefault(images(g), []).append(n)
 sheets = []
-def room(w, h):
+def room(w, h, half):
     for s in sheets:
+        if s['half'] != half: continue
         for r in s['rows']:
             if h <= r['h'] and r['x']+w <= SIDE and h > r['h']*0.7: x = r['x']; r['x'] += w; return s, x, r['y']
         if s['y']+h <= SIDE: s['rows'].append({'y': s['y'], 'h': h, 'x': w}); s['y'] += h; return s, 0, s['y']-h
-    sheets.append({'rows': [], 'y': 0, 'im': [Image.new('RGB', (SIDE, SIDE), c) for c in ((90, 90, 90), (128, 128, 255), (255, 200, 0))], 'set': len(sets)}); sets.append(f'things_{len(sheets)}')
-    return room(w, h)
+    sheets.append({'rows': [], 'y': 0, 'im': [Image.new('RGB', (SIDE, SIDE), c) for c in ((90, 90, 90), (128, 128, 255), (255, 200, 0))], 'set': len(sets), 'half': half}); sets.append(f'things_{len(sheets)}')
+    return room(w, h, half)
 def padded(im, size):
     a = np.asarray(im.convert('RGB').resize(size, Image.LANCZOS)); return Image.fromarray(np.pad(a, ((EDGE, EDGE), (EDGE, EDGE), (0, 0)), 'edge'))
 for three, names in sorted(want.items(), key=lambda w: -max(Image.open(io.BytesIO(b)).size[1] for b in w[0])):
     ims = [Image.open(io.BytesIO(b)) for b in three]; w, h = (max(i.size[k] for i in ims) for k in (0, 1))
-    s, x, y = room(w+2*EDGE, h+2*EDGE)
+    s, x, y = room(w+2*EDGE, h+2*EDGE, not any(n.startswith(('gun_', 'car_')) for n in names))
     for to, im in zip(s['im'], ims): to.paste(padded(im, (w, h)), (x, y))
     for n in names: place[n] = (s['set'], (w/SIDE, h/SIDE), ((x+EDGE)/SIDE, (y+EDGE)/SIDE))
-for s in sheets: write(sets[s['set']], s['im'])
+for old in glob.glob(os.path.join(look, 'things_*.dds')): os.remove(old)
+for s in sheets: write(sets[s['set']], s['im'], s['half'])
 
 # ---- Triangles
 corners, orders, parts, models, rigs, bones, sockets, count = [], [], [], [], [], [], [], 0
 def packed(n):
     q = np.clip(np.round((n+1)*511.5), 0, 1023).astype('u4'); return q[:, 0] | q[:, 1] << 10 | q[:, 2] << 20
-def add(p, n, uv, color, joints, weights):
+def turned_normal(n):
+    """24 bits: the ball unfolded to a square"""
+    n = n/np.abs(n).sum(1, keepdims=True); x, y = n[:, 0], n[:, 1]; low = n[:, 2] < 0
+    a = np.where(low, (1-np.abs(y))*np.where(x >= 0, 1, -1), x); b = np.where(low, (1-np.abs(x))*np.where(y >= 0, 1, -1), y)
+    a, b = (np.clip(np.round((v+1)*2047.5), 0, 4095) for v in (a, b)); code = a.astype('u4') | b.astype('u4') << 12
+    x, y = a/2047.5-1, b/2047.5-1; z = 1-np.abs(x)-np.abs(y); t = np.maximum(-z, 0)
+    m = np.stack([x-np.where(x >= 0, t, -t), y-np.where(y >= 0, t, -t), z], 1); return code, m/np.linalg.norm(m, axis=1, keepdims=True)
+def add(p, n, uv, color, joints, weights, step):
     global count
     P, U = p.reshape(-1, 3, 3), uv.reshape(-1, 3, 2)
     e1, e2 = P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]; d1, d2 = U[:, 1]-U[:, 0], U[:, 2]-U[:, 0]
@@ -61,10 +74,19 @@ def add(p, n, uv, color, joints, weights):
     s = np.zeros((k.max()+1, 3)); np.add.at(s, k, t); t = s[k]
     t = t-n*(t*n).sum(1, keepdims=True); l = np.linalg.norm(t, axis=1, keepdims=True); t = np.where(l > 1e-9, t/np.maximum(l, 1e-9), np.array([1.0, 0, 0]))
     sign = ((np.cross(n, t)*b).sum(1) < 0).astype('u4')
-    v = np.zeros(len(p), [('p', '<f4', 3), ('n', '<u4'), ('t', '<u4'), ('uv', '<f4', 2), ('c', '<u4'), ('j', 'u1', 4), ('w', 'u1', 4)])
-    v['p'] = p; v['n'] = packed(n); v['t'] = packed(t) | sign << 30; v['uv'] = uv; v['j'] = joints
-    c = np.clip(np.round(np.maximum(np.array(color), 0)**(1/2.2)*255), 0, 255).astype('u4'); v['c'] = c[0] | c[1] << 8 | c[2] << 16 | 0xff000000
-    w = np.round(weights/weights.sum(1, keepdims=True)*255).astype(int); w[np.arange(len(w)), w.argmax(1)] += 255-w.sum(1); v['w'] = w
+    # six numbers of 32 bits, as body_corner() in shaders/shader_bodies.jai takes them apart
+    code, m = turned_normal(n); s = np.where(m[:, 2] >= 0, 1.0, -1.0); a = -1/(s+m[:, 2]); b = m[:, 0]*m[:, 1]*a     # the tangent is an angle around the normal
+    one = np.stack([1+s*m[:, 0]**2*a, s*b, -s*m[:, 0]], 1); two = np.stack([b, s+m[:, 1]**2*a, -m[:, 1]], 1)
+    angle = np.round(np.arctan2((t*two).sum(1), (t*one).sum(1))/(2*np.pi)*32768).astype(int).astype('i8') & 32767
+    q = np.round(p/step).astype(int)+32768; assert q.min() >= 0 and q.max() < 65536; q = q.astype('u4')
+    w = np.round(uv*65535).clip(0, 65535).astype('u4'); joints = np.asarray(joints, 'u4'); assert joints.max() < 64
+    v = np.zeros((len(p), 6), '<u4')
+    v[:, 0] = q[:, 0] | q[:, 1] << 16; v[:, 2] = w[:, 0] | w[:, 1] << 16; v[:, 3] = code; v[:, 4] = angle.astype('u4') | sign << 15
+    c = np.clip(np.round(np.maximum(np.array(color), 0)**(1/2.2)*255), 0, 255).astype('u4'); v[:, 4] |= c[0] << 16 | c[1] << 24; v[:, 3] |= c[2] << 24
+    w = np.round(weights/weights.sum(1, keepdims=True)*255).astype(int); w[np.arange(len(w)), w.argmax(1)] += 255-w.sum(1)
+    k = np.argsort(-w, 1, kind='stable'); w, joints = np.take_along_axis(w, k, 1).astype('u4'), np.take_along_axis(joints, k, 1)     # the heaviest first: the last weight is what is missing
+    joints = np.where(w > 0, joints, 0); v[:, 1] = q[:, 2] | w[:, 1] << 16 | w[:, 2] << 24; v[:, 5] = joints[:, 0] | joints[:, 1] << 6 | joints[:, 2] << 12 | joints[:, 3] << 18 | w[:, 3] << 24
+    v = v.view([('v', '<u4', 6)]).reshape(-1)
     corners.append(v); first = count; count += len(v); return first, len(v)
 
 def rows(m): return [*m[:3, 3], *quat(m[:3, :3])]
@@ -91,9 +113,12 @@ def mesh(g, file, title, nodes, r, names, skinned, glass):
             if not seen: uv = np.clip(uv, 0, 1)*scale+move
             by.setdefault((s, seen), []).append((v[k], nn[k], uv[k], mat['pbrMetallicRoughness'].get('baseColorFactor', [1, 1, 1, 1])[:3], j[k], w[k]))
             low, high = np.minimum(low, v.min(0)), np.maximum(high, v.max(0))
+    power = 0
+    while 2.0**(power-20)*32767 < max(np.abs(low).max(), np.abs(high).max()): power += 1
+    step = 2.0**(power-20)
     for (s, seen), pieces in by.items():
-        got = [add(*x) for x in pieces]; parts.append((s, int(seen), got[0][0], sum(x[1] for x in got)))
-    models.append((title, r, first, len(parts)-first, *low, *high))
+        got = [add(*x, step) for x in pieces]; parts.append((s, int(seen), got[0][0], sum(x[1] for x in got)))
+    models.append((title, r, first, (len(parts)-first) | power << 16, *low, *high))
 
 def skin_places(g, names): at = g.places(); return [at[g.names[n]] for n in names]
 for short, file in (('a', 'person_a'), ('b', 'person_b')):
@@ -127,7 +152,7 @@ for a in g.json['animations']:
 
 v = np.concatenate(corners); u, k = np.unique(v, return_inverse=True); k = k.reshape(-1).astype('<u4')
 with open(os.path.join(here, 'world', 'bodies.bin'), 'wb') as f:
-    f.write(struct.pack('<I10i', 0x424f4431, len(sets), len(rigs), len(bones), len(models), len(parts), len(sockets), len(moves), len(frames), len(k), len(u)))
+    f.write(struct.pack('<I10i', 0x424f4432, len(sets), len(rigs), len(bones), len(models), len(parts), len(sockets), len(moves), len(frames), len(k), len(u)))
     for s in sets: f.write(struct.pack('<20s', s.encode()))
     for r in rigs: f.write(struct.pack('<28s2i', r[0].encode(), *r[1:]))
     f.write(np.array(bones, '<f4').tobytes())
@@ -139,10 +164,10 @@ with open(os.path.join(here, 'world', 'bodies.bin'), 'wb') as f:
 print(len(sets), 'sets', len(rigs), 'rigs', len(bones), 'bones', len(models), 'models', len(parts), 'parts', len(sockets), 'sockets', len(moves), 'moves', len(frames), 'chute joints', len(k)//3, 'triangles', len(u), 'corners')
 
 # ---- Icons in one picture, and the sheets of fire and smoke
-icons = sorted(glob.glob(os.path.join(things, 'icons', '*.png'))); sheet = Image.new('RGBA', (1600, 1120), (0, 0, 0, 0))
+# .pack/icons.txt says in which order, and client/ counts on it. New ones go at its end.
+icons = [os.path.join(things, 'icons', n+'.png') for n in open(os.path.join(here, '.pack', 'icons.txt')).read().split()]; sheet = Image.new('RGBA', (1600, 1120), (0, 0, 0, 0))
 for i, f in enumerate(icons): sheet.paste(Image.open(f).convert('RGBA').resize((152, 152), Image.LANCZOS), (i % 10*160+4, i//10*160+4))
 pictures.write(os.path.join(here, 'look', 'icons.dds'), sheet, 'DXT5')
-open(os.path.join(here, '.pack', 'icons.txt'), 'w', newline='\n').write(' '.join(os.path.basename(f)[:-4] for f in icons)+'\n')
 FX = 'dust smoke gas blood flame fireball muzzle sparks'.split(); sheet = Image.new('RGBA', (4096, 2048))    # four beside another, as FX_ in client/effects.jai
 for i, n in enumerate(FX): sheet.paste(Image.open(os.path.join(things, 'fx', 'fx_'+n+'.png')).convert('RGBA'), (1024*(i % 4), 1024*(i//4)))
 pictures.write(os.path.join(here, 'look', 'fx.dds'), sheet, 'DXT5')

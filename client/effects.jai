@@ -54,7 +54,7 @@ pieces_draw :: () {
         age:=time-p.born; if !p.born || age<0 || age>p.life continue;
         if length(p.speed)>0.05 {
             p.speed.y-=9.8*dt; next:=p.at+p.speed*dt; rest:float=ifx p.brass then 0.01 else 0.25;
-            if p.speed.y<0 { floor_y:=fx_floor(next.x,next.y,next.z); if next.y<floor_y+rest { next.y=floor_y+rest; if p.brass && !p.rang { p.rang=true; if length(next-camera.position)<6 sound_near("click",next,8,0.10,2.6); } p.speed=.{p.speed.x*0.45,-p.speed.y*0.32,p.speed.z*0.45}; p.spin*=0.5; if length(p.speed)<0.5 { p.speed=.{}; p.spin=.{}; } } }
+            if p.speed.y<0 { floor_y:=fx_floor(next.x,next.y,next.z); if next.y<floor_y+rest { next.y=floor_y+rest;  p.speed=.{p.speed.x*0.45,-p.speed.y*0.32,p.speed.z*0.45}; p.spin*=0.5; if length(p.speed)<0.5 { p.speed=.{}; p.spin=.{}; } } }
             p.at=next; s:=length(p.spin)*dt; if s>0.0001 { w:=p.spin*(sin(s*0.5)/length(p.spin)); turn:Quat=.[w.x,w.y,w.z,cos(s*0.5)]; p.q=compose_q(turn,p.q); }
         }
         thing_add(p.model,from3(p.at),p.q,.NEAR);

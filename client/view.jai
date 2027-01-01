@@ -7,7 +7,6 @@ GLASSES_ZOOM :: 8.0; CHUTE_LOOK :: 0.25;       // under a canopy both axes slow 
 view_base := 65.0;                             // degrees from top to bottom, 45 to 70
 look_orbit,look_tilt: float;                   // free look, on foot
 eyes_shown,scope_shown: bool;
-watch_first: bool;
 
 view_focal :: (degrees:float,magnify:float)->float { return 2*atan2(tan(degrees*0.008726646),magnify); }
 // Mouse steps relative to hip fire. Aiming divides the turn by the weapon's magnification. The camera behind the shoulder
@@ -30,7 +29,8 @@ vehicle_camera :: (p:*Walker,state:*Vehicle_Frame)->float,float,float {
     return e[0]+x*f,state.y+1.83+y*f,e[2]+z*f;
 }
 camera_place :: () {
-    if net_watch { net_player.first_person=watch_first; view_self.first_person=watch_first; }
+    if watch_flying() { camera.position=fly_eye; camera.yaw=fly_yaw; camera.pitch=fly_pitch; camera.roll=0; camera.view=view_focal(clamp(view_base,45,70),1); scope_shown=false; eyes_shown=false; return; }
+    if net_watch { first:=watch_view==.EYES; net_player.first_person=first; view_self.first_person=first; }
     p:=*view_self; f:=*net_combat; magnify:float=1;
     if f.glasses { if glasses_raised() magnify=GLASSES_ZOOM; } else if !f.holstered && !f.frag_equipped magnify+=(weapon_zoom(f)-1)*p.zoom;
     camera.view=view_focal(clamp(view_base,45,70),magnify);

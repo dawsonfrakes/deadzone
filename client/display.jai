@@ -65,10 +65,10 @@ item_icon :: (item:u32,x:float,y:float,size:float,alpha:float=1) { if item>=60 r
 
 Ui_Sound :: enum { DROP; MENU; EQUIP; SHRED; NOTICE; TAB; EMOTE; SELECT; CLOSE; }
 ui_sounds: [9] s32;
-ui_play :: (what:Ui_Sound) { s:=ui_sounds[what]; volume:float=0.45; if what==.TAB volume=0.18; if s>=0 start_sound(s,volume,1,false); }
+ui_play :: (what:Ui_Sound) { s:=ui_sounds[what]; volume:float=0.45; if what==.TAB volume=0.18; if s>0 start_sound(s,volume,1,false); }
 display_open :: () {
     icons_picture=find_picture("icons"); map_picture=find_picture("map");
-    names:=string.["zip","click","cloth_1","cloth_2","hover","hover","click","click","click"];
+    names:=string.["pickup_cloth_1","ui_open","equip_small_1","pickup_cloth_2","hover","hover","ui_click","ui_click","ui_open"];
     for names ui_sounds[it_index]=find_sound(tprint("%",it));
 }
 near_to :: (a:float,b:float,reach:float)->bool { return abs(a-b)<=reach; }

@@ -23,12 +23,13 @@ round_weapon_cause:=u32.[1,2,3,4,5,10,11,12,13,14,15,16,17];
 round_size:u32=1;
 round_open :: (size:u32,training:bool,freeplay:bool) {
     round_size=ifx training then 1 else size; training_on=training; free_on=freeplay;
-    bots_most=ifx freeplay then cast(u32)FREE_BOTS else BOT_MOST;
+    bots_most=ifx freeplay then cast(u32)FREE_BOTS else panel_bots;
     if training training_open();
     net_patch=*server_coast_patches[0]; yard_open();
     round_reset();
 }
 round_clear :: () {
+    panel_go=false; if !training_on bots_most=panel_bots;
     net_round=.{}; net_round.active=1; net_round.size=round_size; net_round.phase=ROUND_QUEUE;
     net_match=.{}; net_match.elimination=true; net_match.scavenge=true;
     round_serial+=1;
@@ -356,7 +357,7 @@ round_release :: (peer:*Net_Peer,c:*Round_Player,s:Round_Spot,floor_y:float64,he
 round_begin :: () {
     if !net_round.active return;
     if training_on { training_step(); return; }
-    if !real_players() {
+    if !people_here() {
         round_finish(); // whoever died and left still gets a place
         if net_round.phase!=ROUND_QUEUE round_reset();
         return;
@@ -370,6 +371,11 @@ round_begin :: () {
             server_peers[it_index].fighter.hp=100;
         }
         net_round.remain=cast(u32)n; net_round.teams=cast(u32)round_team_count();
+        if panel_waits() { // an admin starts it. Until then there is time to look for the places
+            round_deadline=server_clock+PANEL_COUNT; net_round.countdown= -1;
+            if n>1 && bot_players()>=bot_wanted(people_here()) && server_clock%4==0 { round_layout(n); if round_warm<n round_warm_next(); }
+            return;
+        }
         if n<round_needs() || (net_round.size>1 && net_round.teams<2) {
             // Never deploy a team against itself, or a public Solo player
             // against nobody. The countdown starts over with each rival.

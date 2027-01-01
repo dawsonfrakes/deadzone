@@ -7,12 +7,12 @@ Body_Head   :: struct { magic:u32; sets,rigs,bones,models,parts,sockets,moves,fr
 Body_Set    :: struct { name:[20]u8; }
 Body_Rig    :: struct { name:[28]u8; first,count:s32; }
 Body_Bone   :: struct { rest,back:Pose_Joint; }               // back: from the world to the bone, when it was made
-Body_Model  :: struct { name:[28]u8; rig,first,count:s32; low,high:V3; }
+Body_Model  :: struct { name:[28]u8; rig,first:s32; count,fine:s16; low,high:V3; }   // fine: its corners are in steps of 2^(fine-20) m
 Body_Part   :: struct { set,glass,first,count:s32; }
 Body_Socket :: struct { model,which:s32; at:V3; }        // 0 muzzle, 1 where cases come out, 2 the left hand
-BODY_MAGIC :: 0x424f4431;
+BODY_MAGIC :: 0x424f4432;
 body_head:    Body_Head;
-body_sets:    [16] Body_Set;
+body_sets:    [24] Body_Set;
 body_rigs:    [128] Body_Rig;
 body_rest:    [512] Body_Bone;
 body_models:  [192] Body_Model;
@@ -20,7 +20,7 @@ body_parts:   [256] Body_Part;
 body_sockets: [64] Body_Socket;
 body_moves:   [8] Clip;                // of the parachute
 chute_joints: [2400] Pose_Joint;
-body_looks:   [16] Pictures;
+body_looks:   [24] Pictures;
 bodies_ready: bool;
 
 bodies_open :: ()->bool {
@@ -92,7 +92,7 @@ bodies_send :: () {
     many:[192][BODY_MODES]s32; for i:0..body_wish_count-1 { w:=*body_wishes[i]; many[w.model][cast(int)w.mode]+=1; }
     at:s32; for m:0..cast(int)body_head.models-1 for k:0..BODY_MODES-1 { body_first[m][k]=at; at+=many[m][k]; }
     next:=body_first;
-    for i:0..body_wish_count-1 { w:=*body_wishes[i]; to:=*next[w.model][cast(int)w.mode]; card_bodies[to.*]=.{w.bone,w.tint[0],w.tint[1],w.tint[2]}; to.*+=1; }
+    for i:0..body_wish_count-1 { w:=*body_wishes[i]; to:=*next[w.model][cast(int)w.mode]; card_bodies[to.*]=.{w.bone|((cast(u32)body_models[w.model].fine)<<16),w.tint[0],w.tint[1],w.tint[2]}; to.*+=1; }
     upload("card_bodies",0,body_wish_count); upload("card_bones",0,bone_count);
     for m:0..cast(int)body_head.models-1 for k:0..BODY_MODES-1 if many[m][k] {
         d:=*body_models[m]; mode:=cast(Body_Mode)k;

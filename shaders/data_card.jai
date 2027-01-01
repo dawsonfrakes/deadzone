@@ -27,10 +27,11 @@ card_puffs: [CARD_PUFFS] Card_Puff;  @Buffer
 GRASS_SIDE :: 120; GRASS_STEP :: 0.62;
 
 // People, guns, cars and all else that is not fixed to the ground hangs on bones. Out of .pack/bake_bodies.py
-Card_Body_Corner :: struct { x,y,z:float; normal,tangent:u32; u,v:float; color,joints,weights:u32; }
+// Packed: x y; z, weights 2 3; u v; normal, blue; angle of the tangent, its side, red, green; joints, weight 4. The first weight is what the others leave.
+Card_Body_Corner :: struct { a,b,c,d,e,f:u32; }
 Card_Bone :: struct { turn,at:Vector4; }            // from where it was made to where it is now
-Card_Body :: struct { bone:u32; red,green,blue:float; }
-CARD_BODY_CORNERS :: 560000; CARD_BODY_ORDER :: 740000; CARD_BONES :: 24576; CARD_BODIES :: 8192;
+Card_Body :: struct { bone:u32;     /* and how fine x y z are, from bit 16 on */ red,green,blue:float; }
+CARD_BODY_CORNERS :: 860000; CARD_BODY_ORDER :: 1100000; CARD_BONES :: 24576; CARD_BODIES :: 8192;
 card_body_corners: [CARD_BODY_CORNERS] Card_Body_Corner;  @Buffer
 card_body_order:   [CARD_BODY_ORDER] u32;                 @Buffer
 card_bones:        [CARD_BONES] Card_Bone;                @Buffer

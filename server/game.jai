@@ -106,7 +106,7 @@ peer_command :: (peer:*Net_Peer,id:u32,m:Motion_Input,bits:u32,asked:Loot_Comman
     a,v:=net_unpack(bits);
     net_patch=server_patch(id-1); vehicle_select(id);
     if item.op==DEBUG_OP { debug_command(peer,id,item); item=.{}; }
-    if item.op==SPECTATE_OP { spectate_next(id); item=.{}; }
+    if item.op==SPECTATE_OP { spectate_next(id,item.entry==1); item=.{}; }
     if f.hp>0 && !vehicle_seated(id) && !round_flying(id) walk_visit(net_patch,peer.player.x,peer.player.z,peer.player.ground+peer.player.y);
     walk_body_count=0;
     for *other:server_peers
@@ -185,14 +185,14 @@ door_use :: (p:*Walker,m:Motion_Input) {
 spectate_target:[NET_SLOTS]u32; spectate_wish:[NET_SLOTS]u64; // the session that asked
 spectate_lives :: (k:u32)->bool { return k && server_peers[k-1].session!=0 && server_peers[k-1].fighter.hp>0; }
 spectate_team :: (id:u32)->bool { c:=*net_round_players[id-1]; return net_round.size>1 && c.team && !c.team_place; }
-spectate_next :: (id:u32) {
+spectate_next :: (id:u32,back:=false) {
     mates:=spectate_team(id); team:=net_round_players[id-1].team; was:=spectate_target[id-1]; spectate_target[id-1]=0;
     if !mates && spectate_wish[id-1]!=server_peers[id-1].session { spectate_wish[id-1]=server_peers[id-1].session; was=0; }
     if !mates && !spectate_lives(was) { // the killer, or whoever got that one
         k:=ifx was then net_round_players[was-1].killer else net_round_players[id-1].killer;
         for 1..NET_SLOTS { if !k break; if k!=id && spectate_lives(k) { spectate_target[id-1]=k; return; } k=net_round_players[k-1].killer; }
     }
-    for 1..NET_SLOTS { k:=(was+cast(u32)it-1)%NET_SLOTS; if k!=id-1 && spectate_lives(k+1) && (!mates || net_round_players[k].team==team) { spectate_target[id-1]=k+1; return; } }
+    for 1..NET_SLOTS { k:=cast(u32)((cast(int)was+NET_SLOTS*2-1+ifx back then -it else it)%NET_SLOTS); if k!=id-1 && spectate_lives(k+1) && (!mates || net_round_players[k].team==team) { spectate_target[id-1]=k+1; return; } }
 }
 spectated :: (id:u32)->u32 {
     c:=*net_round_players[id-1]; mates:=spectate_team(id);

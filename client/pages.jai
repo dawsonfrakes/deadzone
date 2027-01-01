@@ -75,7 +75,7 @@ results_draw :: () {
         word(it,-344,y,22,FADED); if it_index==0 { word(ordinal(place),60,y,24,CREAM,1); word(tprint("%",score),344,y,24,CREAM,1); } else if it_index==1 { word(tprint("%",r.kills),60,y,24,CREAM,1); word(tprint("%",r.points),344,y,24,CREAM,1); } else word(tprint("%",score+cast(int)r.points),344,y,34,ROAD,1);
         box(-344,y+22,688,1,faint(CREAM,0.15)); y+=46;
     }
-    if watch_allowed() && result_time>=1 word(tprint("% to watch the others",key_for("JUMP")),-344,186+slide,20,ROAD); word("The next match starts by itself",344,186+slide,17,FADED,1);
+    if watch_allowed() && result_time>=1 { text:=tprint("% to watch the others",key_for("JUMP")); if told_panel.rest text=tprint("%. Only bots are left: % s",text,told_panel.rest); word(text,-344,186+slide,20,ROAD); } word(tprint("% for the next match",key_for("PANEL")),344,186+slide,17,FADED,1);
 }
 
 //
@@ -141,11 +141,11 @@ corner_draw :: (r:*Round_Player,g:*Round_Zone) {
 }
 notice_draw :: (r:*Round_Player,g:*Round_Zone) {
     s:=net_round.seconds; text:="";
-    if r.phase==ROUND_FORT { if net_round.countdown>0 text=tprint("The match starts in %",net_round.countdown); else text="Waiting for more people"; }
+    if r.phase==ROUND_FORT { if net_round.countdown>0 text=tprint("The match starts in %",net_round.countdown); else if !told_panel.by_hand text="Waiting for more people"; else if told_panel.going text="Waiting for the others to come in"; else text=ifx panel_mine() then tprint("% opens the match, where you can start it",key_for("PANEL")) else "Waiting for an admin to start the match"; }
     else if (s>=120 && s<126 && !net_round.filled) || (net_round.filled && s>=2 && s<8) text="The safe zone is on the map";
     else if g.wave>0 && g.waiting && g.left<=5 text="The gas is about to move";
     else if g.wave>0 && g.waiting && g.left<=180 && g.left>175 text="Three minutes until the gas moves";
-    if !text.count || inv_open return; ui_part(0.5,0); w:=word_width(text,24)+52; card(-w*0.5,90,w,48,0.8); word(text,0,115,24,CREAM,0.5);
+    if !text.count || inv_open || panel_open || net_watch return; ui_part(0.5,0); w:=word_width(text,24)+52; card(-w*0.5,90,w,48,0.8); word(text,0,115,24,CREAM,0.5);
 }
 
 //
@@ -213,9 +213,11 @@ gas_tint: float;
 pages_draw :: () {
     g:=round_public_zone(); choking:=net_round.active && !net_round.training && net_id && net_round_players[net_id-1].phase==ROUND_LIVE && !round_flying(net_id) && round_exposed(*g,camera.position.x,camera.position.z);
     gas_tint+=((ifx choking then 1.0 else 0.0)-gas_tint)*min(1,delta*1.5); if gas_tint>0.01 { ui_space(1,0,0); box(0,0,screen.x,screen.y,.{0.60,0.60,0.22,0.24*gas_tint}); }
-    if !net_id return; r:=*net_round_players[net_id-1]; feed_tick();
+    if !net_id { watch_draw(); panel_draw(); return; }
+    defer panel_draw();
+    r:=*net_round_players[net_id-1]; feed_tick();
     if !results_shown() result_time=0;
-    hud_draw(); if hud_hidden && !inv_open && !map_open && !results_shown() return;
+    if !watch_flying() hud_draw(); if hud_hidden && !inv_open && !map_open && !results_shown() return;
     if results_shown() { results_draw(); return; }
     if map_open map_draw();
     if net_round.active {
@@ -223,6 +225,6 @@ pages_draw :: () {
         if !map_open && !inv_open { counter_draw(r); feed_draw(122); if net_round.size>1 team_draw(r); }
         if !map_open { corner_draw(r,*g); notice_draw(r,*g); }
     }
-    if net_watch { text:=tprint("Watching %",person_name(net_id)); ui_part(0.5,0); w:=word_width(text,22)+40; card(-w*0.5,28,w,42,0.8); word(text,0,50,22,CREAM,0.5); word(tprint("% next   % camera",key_for("JUMP"),key_for("CAMERA")),0,84,16,FADED,0.5); }
+    watch_draw();
     inv_draw(); wheel_draw();
 }

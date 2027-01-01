@@ -65,7 +65,7 @@ bot_players :: ()->int { n:=0; for *p:server_peers if p.session && bots[it_index
 bot_wanted :: (real:int)->int { if real<1 return 0; n:=BOT_DONE-real; if n<0 n=0; return ifx n>cast(int)bots_most then cast(int)bots_most else n; }
 round_needs :: ()->int { // players before the countdown runs
     n:=cast(int)round_minimum; if !bots_most return n;
-    full:=1+cast(int)bots_most; return ifx full>n then full else n;
+    full:=real_players()+bot_wanted(people_here()); return ifx full>n then full else n;
 }
 BOT_NAMES :: string.["Miller","Dusty","Rook","Mason","Harper","Boone","Sierra","Knox","Quinn","Ranger","Colt","Wade","Piper","Tucker","Nova","Hank","Jesse","Raven","Doc","Cooper","Sage","Buck","Ivy","Flint","Skye","Otis","Remy","Gus","Lane","Birdie","Clay","Marlow","Jonah","Tess","Rusty","Echo",
     "Dallas","Maverick","Shelby","Carter","Hazel","Brody","Wyatt","June","Silas","Pepper","Axel","Marge","Virgil","Dixie","Hudson","Scout","Emmett","Ruby","Tank","Wesley","Opal","Jasper","Lefty","Nell","Ace","Mabel","Roscoe","Stella","Moose","Archer","Willa","Duke","Pearl","Sawyer","Fern","Bishop"];
@@ -103,13 +103,14 @@ bot_make_room :: () {
     last:=bot_last(); if last>=0 bot_drop(last);
 }
 bots_clear :: () { round_finish(); for *p:server_peers if bots[it_index].on { if p.session bot_drop(it_index); bots[it_index].on=false; } }
-// The owner wants no processor time spent on a match among bots alone. Two
-// seconds after the last real player fell, every place is known and it ends.
+// The owner wants no processor time spent on a match among bots alone. Whoever fell has this long to choose to
+// watch it, and if nobody does, it ends.
+BOTS_ALONE :: 30*60;
 bots_alone:u32;
 bots_stop :: () {
-    if net_round.phase!=ROUND_LIVE || spectate_any() || !bot_players() { bots_alone=0; return; }
+    if net_round.phase!=ROUND_LIVE || spectate_any() || people_watch() || !bot_players() { bots_alone=0; return; }
     for *p:server_peers if p.session && !bots[it_index].on && (p.fighter.hp>0 || !net_round_players[it_index].place || (net_round.size>1 && !net_round_players[it_index].team_place)) { bots_alone=0; return; }
-    bots_alone+=1; if bots_alone<120 return; bots_alone=0;
+    bots_alone+=1; if bots_alone<BOTS_ALONE && real_players() return; bots_alone=0;
     for *c:net_round_players if c.phase==ROUND_LIVE c.phase=ROUND_DONE;
     round_phase(ROUND_DONE,0); puts("Only bots were left");
     for *p:server_peers if p.session && bots[it_index].on bot_drop(it_index,true);
@@ -117,8 +118,8 @@ bots_stop :: () {
 // Before the round looks at who is here. They come quickly, and one goes
 // at once for each real player who comes. None leaves once a match has begun.
 bots_fill :: () {
-    if !bots_most || training_on || !net_round.active return;
-    real:=real_players(); have:=bot_players();
+    if (!bots_most && !bot_players()) || training_on || !net_round.active return;
+    real:=people_here(); have:=bot_players();
     if !real { if have { bots_clear(); if net_round.phase!=ROUND_QUEUE round_reset(); } return; }
     if net_round.phase>=ROUND_LIVE { bots_stop(); return; }
     want:=bot_wanted(real);

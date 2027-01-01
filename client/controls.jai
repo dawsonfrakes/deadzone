@@ -3,10 +3,10 @@
 //
 
 CLIENT_KEYS :: string.["SPRINT","Shift","JUMP","Space","STEADY","Ctrl","CROUCH","C","PRONE","Z","FIRE","Mouse1","AIM","Mouse2","RELOAD","R","INSPECT","L","USE","F","BANDAGE","Q","MEDKIT","E","STANCE","H",
-    "SLOT_1","1","SLOT_2","2","SLOT_3","3","HANDS","4","BINOCULARS","5","KEEP_GOING","G","HORN","J","IGNITION","K","CAMERA","T","FREE_LOOK","Alt","MAP","M","INVENTORY","Tab","HIDE_DISPLAY","O","EMOTE","Y"];
-Action :: enum { SPRINT; JUMP; STEADY; CROUCH; PRONE; FIRE; AIM; RELOAD; INSPECT; USE; BANDAGE; MEDKIT; STANCE; SLOT_1; SLOT_2; SLOT_3; HANDS; BINOCULARS; KEEP_GOING; HORN; IGNITION; CAMERA; FREE_LOOK; MAP; INVENTORY; HIDE_DISPLAY; EMOTE; }
-ACTIONS :: 27;
-ACTION_NAMES :: string.["SPRINT","JUMP","STEADY","CROUCH","PRONE","FIRE","AIM","RELOAD","INSPECT","USE","BANDAGE","MEDKIT","STANCE","SLOT_1","SLOT_2","SLOT_3","HANDS","BINOCULARS","KEEP_GOING","HORN","IGNITION","CAMERA","FREE_LOOK","MAP","INVENTORY","HIDE_DISPLAY","EMOTE"];
+    "SLOT_1","1","SLOT_2","2","SLOT_3","3","HANDS","4","BINOCULARS","5","KEEP_GOING","G","HORN","J","IGNITION","K","CAMERA","T","FREE_LOOK","Alt","MAP","M","INVENTORY","Tab","HIDE_DISPLAY","O","EMOTE","Y","PANEL","P"];
+Action :: enum { SPRINT; JUMP; STEADY; CROUCH; PRONE; FIRE; AIM; RELOAD; INSPECT; USE; BANDAGE; MEDKIT; STANCE; SLOT_1; SLOT_2; SLOT_3; HANDS; BINOCULARS; KEEP_GOING; HORN; IGNITION; CAMERA; FREE_LOOK; MAP; INVENTORY; HIDE_DISPLAY; EMOTE; PANEL; }
+ACTIONS :: 28;
+ACTION_NAMES :: string.["SPRINT","JUMP","STEADY","CROUCH","PRONE","FIRE","AIM","RELOAD","INSPECT","USE","BANDAGE","MEDKIT","STANCE","SLOT_1","SLOT_2","SLOT_3","HANDS","BINOCULARS","KEEP_GOING","HORN","IGNITION","CAMERA","FREE_LOOK","MAP","INVENTORY","HIDE_DISPLAY","EMOTE","PANEL"];
 action_held:   [ACTIONS] bool;         // now
 action_struck: [ACTIONS] bool;         // since the last tick
 action_down    :: (a:Action)->bool { return action_held[a]; }
@@ -37,19 +37,19 @@ free_look :: (dx:float,dy:float,held:bool,pitch:float,dt:float) {
     else { f:=exp(-18*dt); look_orbit*=f; look_tilt*=f; }
     look_tilt=car_range(look_tilt,-1.34-pitch,1.40-pitch);
 }
-pages_open :: ()->bool { return inv_open || map_open || results_shown(); }
+pages_open :: ()->bool { return inv_open || map_open || panel_open || results_shown(); }
 
 // Once for each picture
 controls_frame :: () {
     for *h:action_held { h.*=key_down(ACTION_NAMES[it_index]); if key_pressed(ACTION_NAMES[it_index]) action_struck[it_index]=true; }
     if action_pressed(.HIDE_DISPLAY) hud_hidden=!hud_hidden;
-    if net_watch { if action_pressed(.CAMERA) watch_first=!watch_first; inv_open=false; map_open=false; }
-    else pages_input();
+    if panel_input() {} else if net_watch { inv_open=false; map_open=false; } else pages_input();
     free_mouse(pages_open());
+    if net_watch { watch_frame(); return; }
     dx:= -mouse.moved.x; dy:= -mouse.moved.y; mouse_last=mouse.moved; if pages_open() { dx=0; dy=0; mouse_last=.{}; }
     else if !wheel_open && mouse.wheel!=0 wheel_cells+=ifx mouse.wheel>0 then -1 else 1;
     if wheel_input(-dx*400,-dy*400) { dx=0; dy=0; }
-    if net_watch || net_match.finished { look_orbit=0; look_tilt=0; return; }
+    if net_match.finished { look_orbit=0; look_tilt=0; return; }
 
     riding:=vehicle_seated(net_id); turn,lift:=view_look(*net_combat,net_player.zoom,wish.first_person || riding);
     if round_flying(net_id) { turn=CHUTE_LOOK; lift=CHUTE_LOOK; }
@@ -114,8 +114,9 @@ client_input :: (input:*Wish) {
     m:=*wish; a:=*net_actions; v:=*net_vehicle_input; s:=*action_struck; f:=*net_combat;
     if net_watch { // the dead only choose whom they watch
         a.*=.{}; v.*=.{}; m.side=0; m.forward=0; m.sprint=false; m.ctrl=false; m.jump=false; m.prone=false; m.crouch=false;
-        if (s.*[Action.JUMP] || s.*[Action.FIRE] || s.*[Action.INVENTORY]) && item_free() net_item.op=SPECTATE_OP;
+        watch_input(input,input.right,input.ahead);
     } else {
+        input.free=false;
         controls_move(m,input.right,input.ahead); free:=item_free() || net_item.op==9 || net_item.op==GLASSES_OP;
         if pages_open() { a.trigger=false; a.aim=false; v.horn=false; if f.hp<=0 || results_shown() { m.side=0; m.forward=0; m.jump=false; m.crouch=false; m.prone=false; } }
         else {

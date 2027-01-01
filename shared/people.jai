@@ -87,9 +87,10 @@ v_unit :: (a:V3)->V3 { n:=v_len(a); if n<0.000000001 return .[0,0,1]; return .[a
 J_HIPS :: 0; J_SPINE :: 1; J_CHEST :: 2; J_NECK :: 3; J_HEAD :: 4;
 J_UPPER_L :: 5; J_LOWER_L :: 6; J_HAND_L :: 7; J_GRIP_L :: 8; J_THIGH_L :: 9; J_SHIN_L :: 10; J_FOOT_L :: 11; J_TOE_L :: 12;
 J_UPPER_R :: 13; J_LOWER_R :: 14; J_HAND_R :: 15; J_GRIP_R :: 16; J_THIGH_R :: 17; J_SHIN_R :: 18; J_FOOT_R :: 19; J_TOE_R :: 20;
+J_KNEE_L :: 47; J_KNEE_R :: 50;    // the last six keep wrists, elbows and knees round when they bend
 JOINTS :: 21;          // that the rules look at
-BONES  :: 45;          // and with fingers and all else that holds skin
-ARM_BONES :: 31;       // grip_r, grip_l and the rest of them
+BONES  :: 51;          // and with fingers and all else that holds skin
+ARM_BONES :: 35;       // grip_r, grip_l and the rest of them
 
 Clip  :: struct { name:[24]u8; first,frames:s32; seconds:float; }
 Pose_Joint :: struct { at:V3; q:Quat; }
@@ -97,8 +98,8 @@ People_Head :: struct { magic:u32; clips,frames,joints,arm_clips,arm_frames,arm_
 CLIP_RATE :: 30.0;
 clips:     [192] Clip;            // of whole people, and then of the arms
 clip_count,arm_clip_first,arm_clip_count: int;
-clip_joints: [4400*BONES] Pose_Joint;
-arm_joints:  [2000*ARM_BONES] Pose_Joint;
+clip_joints: [4800*BONES] Pose_Joint;
+arm_joints:  [2600*ARM_BONES] Pose_Joint;
 
 // A family of clips is for what is in the hands.
 FAMILY_LONG :: 0; FAMILY_PISTOL :: 1; FAMILY_EMPTY :: 2;
@@ -147,7 +148,7 @@ clip_joint :: (clip:int,time:float,loop:bool,joint:int)->Pose_Joint {
 // What somebody does
 //
 
-LAYER_FADE :: 0.16;         // seconds from one clip into the next
+LAYER_FADE :: 0.22;         // seconds from one clip into the next
 Layer :: struct { clip:s16=-1; was:s16=-1; time,was_time,fade:float; loop,was_loop:bool; }
 Body_State :: struct {
     legs,arms:Layer;
@@ -155,6 +156,36 @@ Body_State :: struct {
     lean:float;             // how far the upper half looks up
     seated:bool;
     air:float;              // seconds off the ground
+    landed:float;           // seconds that the knees still give after a fall
+    // What a body does without thinking of it: the hips turn to where the feet go, the feet stay behind when the eyes turn,
+    // the whole of it leans into a start, a stop and a bend, and a shot pushes the shoulder back.
+    hips:float;             // around the vertical, against the way they look
+    face:float; faced:bool; // where the feet point, in the world
+    pace_f,pace_s:float;    // their speed a moment ago, by which one knows that it changes
+    tip_f,tip_s:float;
+    push:float; shots:u32;
+}
+turn_short :: (a:float)->float { r:=fmod(a,6.283185); if r>3.141593 r-=6.283185; if r< -3.141593 r+=6.283185; return r; }
+// Everything of the above, once for each step
+body_give :: (s:*Body_State,p:*Walker,a:*Act,dt:float,free:bool) {
+    near :: (x:float,to:float,rate:float,dt:float)->float { return x+(to-x)*(1-exp(-rate*dt)); }
+    if a.shots!=s.shots { if a.alive && a.gun && a.shots>s.shots && !s.seated s.push=min(1,s.push+(ifx a.gun==GUN_SG || a.gun==GUN_HUNT || a.gun==GUN_MAGNUM then 0.95 else 0.5)); s.shots=a.shots; }
+    s.push=near(s.push,0,13,dt); s.landed=max(0,s.landed-dt);
+    speed:=sqrt(p.side*p.side+p.forward*p.forward); yaw:=p.yaw+p.kick_yaw;
+    if !free { s.hips=near(s.hips,0,10,dt); s.tip_f=near(s.tip_f,0,10,dt); s.tip_s=near(s.tip_s,0,10,dt); s.pace_f=p.forward; s.pace_s=p.side; s.face=yaw; s.faced=true; return; }
+    if !s.faced { s.face=yaw; s.faced=true; s.pace_f=p.forward; s.pace_s=p.side; }
+    want:float;
+    if speed>0.4 { // between two of the four clips the hips make up for the rest of the angle
+        ahead:=abs(p.forward); aside:=abs(p.side);
+        if ahead>=aside { want=atan2(aside,ahead); if (p.side>0)==(p.forward>=0) want=-want; } else { want=atan2(ahead,aside); if (p.side>0)!=(p.forward>=0) want=-want; }
+        want=clamp(want,-0.79,0.79); s.face=yaw;
+    } else { // on the spot the feet follow only when the waist has turned far enough
+        off:=turn_short(s.face-yaw); if abs(off)>0.7 || (abs(off)>0.05 && s.hips==0) s.face=yaw+clamp(off,-0.7,0.7);
+        s.face=yaw+near(turn_short(s.face-yaw),0,2.2,dt); want=turn_short(s.face-yaw);
+    }
+    s.hips=near(s.hips,want,ifx speed>0.4 then 9.0 else 20.0,dt);
+    gain_f:=p.forward-s.pace_f; gain_s:=p.side-s.pace_s; s.pace_f=near(s.pace_f,p.forward,5.5,dt); s.pace_s=near(s.pace_s,p.side,5.5,dt);
+    low:=1-0.5*p.crouch; s.tip_f=near(s.tip_f,clamp(gain_f*0.045,-0.15,0.15)*low,12,dt); s.tip_s=near(s.tip_s,clamp(gain_s*0.045,-0.13,0.13)*low,12,dt);
 }
 layer_play :: (l:*Layer,clip:s16,loop:bool,dt:float,rate:float,at:float=-1) {
     if l.clip!=clip {
@@ -165,10 +196,11 @@ layer_play :: (l:*Layer,clip:s16,loop:bool,dt:float,rate:float,at:float=-1) {
     } else l.time+=dt*rate;
     if at>=0 l.time=at;
     l.fade=max(0,l.fade-dt/LAYER_FADE);
+    if l.fade>0 && l.was_loop l.was_time+=dt*rate; // what goes still moves
 }
 layer_joint :: (l:*Layer,joint:int)->Pose_Joint {
     r:=clip_joint(l.clip,l.time,l.loop,joint); if l.fade<=0 || l.was<0 return r;
-    o:=clip_joint(l.was,l.was_time,l.was_loop,joint); r.at=v_mix(r.at,o.at,l.fade); r.q=q_near(r.q,o.q,l.fade); return r;
+    o:=clip_joint(l.was,l.was_time,l.was_loop,joint); part:=l.fade*l.fade*(3-2*l.fade); r.at=v_mix(r.at,o.at,part); r.q=q_near(r.q,o.q,part); return r;
 }
 hand_family :: (gun:u32)->int { if !gun || gun_blade(gun) return FAMILY_EMPTY; if gun==GUN_MAGNUM || gun_pistol(gun) return FAMILY_PISTOL; return FAMILY_LONG; }
 
@@ -197,7 +229,7 @@ reload_deed :: (gun:u32,stage:u32)->Deed {
 body_step :: (s:*Body_State,p:*Walker,a:*Act,dt:float) {
     if s.life!=a.life { s.*=.{}; s.life=a.life; }
     both :: (s:*Body_State,d:Deed,loop:bool,dt:float,at:float=-1) { c:=deed_clips[d]; layer_play(*s.legs,c,loop,dt,1,at); layer_play(*s.arms,c,loop,dt,1,at); }
-    s.seated=false;
+    s.seated=false; body_give(s,p,a,dt,a.alive && !a.seat && a.chute<=0 && !a.emote && p.roll==0 && p.stance_timer<=0 && !p.prone);
     lean:float=p.pitch+p.kick_pitch;
     if !a.alive { s.lean=0; both(s,cast(Deed)(cast(int)Deed.DIE_F+cast(int)(a.life%3)),false,dt,a.dead/60); return; }
     if a.seat {
@@ -215,7 +247,8 @@ body_step :: (s:*Body_State,p:*Walker,a:*Act,dt:float) {
     if p.stance_timer>0 { s.lean=0; both(s,ifx p.prone then Deed.DOWN else .UP,false,dt,max(0,0.54-p.stance_timer)); return; }
 
     family:=hand_family(a.gun); g,rate:=gait_choose(p); legs:=gait_clips[family][g]; loop:=g!=.LAND;
-    if g==.JUMP { s.air+=dt; if s.air>0.3 legs=gait_clips[family][Gait.FALL]; else loop=false; } else s.air=0;
+    if g==.JUMP { s.air+=dt; if s.air>0.3 legs=gait_clips[family][Gait.FALL]; else loop=false; } else { if s.air>0.25 s.landed=0.3; s.air=0; }
+    down:=s.landed>0 && g==.STAND; if down { legs=gait_clips[family][Gait.LAND]; loop=false; } // on the run the legs just go on
     layer_play(*s.legs,legs,loop,dt,rate);
 
     arms:=legs; arms_loop:=loop; arms_rate:=rate; at:float=-1; d:=-1;
@@ -231,23 +264,28 @@ body_step :: (s:*Body_State,p:*Walker,a:*Act,dt:float) {
         if d>=0 { arms=deed_clips[d]; arms_loop=false; arms_rate=1; }
     }
     layer_play(*s.arms,arms,arms_loop,dt,arms_rate,at);
-    want:=ifx p.prone then cast(float)0 else ifx g==.SPRINT then lean*0.3 else lean*0.85;
+    want:=ifx p.prone then cast(float)0 else ifx g==.SPRINT then lean*0.35 else lean;
     s.lean+=(want-s.lean)*min(1,dt*18);
 }
 
 // From the joints of a clip into the world. The upper half stands on the hips of the legs, and leans around them.
-Body_Frame :: struct { at:V3; turn,lean:Quat; hips,shift:V3; }
+Body_Frame :: struct { at:V3; turn,legs,lean,bend:Quat; hips,shift,chest:V3; push:float; }
 body_frame :: (s:*Body_State,at:V3,turn:Quat)->Body_Frame {
     f:Body_Frame; f.at=at; f.turn=turn; f.hips=layer_joint(*s.legs,J_HIPS).at;
     f.shift=v_add(f.hips,layer_joint(*s.arms,J_HIPS).at,-1);
-    f.lean=axis_q(-s.lean,0); // their own ahead is +Z, so up is a turn around -X
+    // Their own ahead is +Z, so up is a turn around -X. The waist takes one half of it and the chest the other.
+    f.lean=axis_q(-s.lean*0.5-s.push*0.035,0); f.bend=axis_q(-s.lean*0.5-s.push*0.06,0); f.push=s.push;
+    f.chest=layer_joint(*s.arms,J_CHEST).at;
+    tip:=compose_q(axis_q(s.tip_f,0),axis_q(s.tip_s,2)); f.turn=compose_q(turn,tip); f.legs=compose_q(f.turn,axis_q(s.hips,1));
     return f;
 }
-body_upper :: (f:*Body_Frame,j:Pose_Joint)->Pose_Joint {
-    r:Pose_Joint; v:=v_add(v_add(j.at,f.shift),f.hips,-1);
-    r.at=v_add(f.at,rot(f.turn,v_add(f.hips,rot(f.lean,v)))); r.q=compose_q(f.turn,compose_q(f.lean,j.q)); return r;
+body_upper :: (f:*Body_Frame,joint:int,j:Pose_Joint)->Pose_Joint {
+    r:Pose_Joint; at:=j.at; q:=j.q;
+    if joint!=J_SPINE { at=v_add(f.chest,rot(f.bend,v_add(j.at,f.chest,-1))); at[2]-=f.push*0.025; q=compose_q(f.bend,j.q); }
+    v:=v_add(v_add(at,f.shift),f.hips,-1);
+    r.at=v_add(f.at,rot(f.turn,v_add(f.hips,rot(f.lean,v)))); r.q=compose_q(f.turn,compose_q(f.lean,q)); return r;
 }
-body_lower :: (f:*Body_Frame,j:Pose_Joint)->Pose_Joint { r:Pose_Joint; r.at=v_add(f.at,rot(f.turn,j.at)); r.q=compose_q(f.turn,j.q); return r; }
+body_lower :: (f:*Body_Frame,j:Pose_Joint)->Pose_Joint { r:Pose_Joint; r.at=v_add(f.at,rot(f.legs,j.at)); r.q=compose_q(f.legs,j.q); return r; }
 
 // Where somebody stands, sits or hangs, and which way their ahead points
 body_place :: (p:*Walker,a:*Act,id:u32)->V3,Quat {
@@ -284,7 +322,7 @@ hit_joints :: (s:*Body_State,at:V3,turn:Quat,out:*Hit_Joints) {
     for j:0..JOINTS-1 {
         if (j>=J_THIGH_L && j<=J_TOE_L) || j>=J_THIGH_R || j==J_HIPS out.*[j]=body_lower(*f,layer_joint(*s.legs,j)).at;
         else {
-            r:=body_upper(*f,layer_joint(*s.arms,j)); out.*[j]=r.at;
+            r:=body_upper(*f,j,layer_joint(*s.arms,j)); out.*[j]=r.at;
             if j==J_HEAD { out.*[J_HEAD]=v_add(r.at,rot(r.q,.[0,0.06,0.015])); out.*[H_CROWN]=v_add(r.at,rot(r.q,.[0,0.135,0.015])); }
         }
     }

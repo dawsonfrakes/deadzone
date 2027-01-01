@@ -10,7 +10,7 @@
 Person :: struct { #as using base:Base_Player; }
 players:[NET_SLOTS]Person; @Networked
 
-Wish :: struct { #as using base:Base_Input; move:Net_Move; }
+Wish :: struct { #as using base:Base_Input; move:Net_Move; free:bool; eye_x,eye_y,eye_z:s16; } // where somebody flies about who only watches, in quarters of a metre
 inputs:[NET_SLOTS]Wish;
 
 SIGHT :: 900.0;

@@ -22,15 +22,15 @@ server_load :: () {
     sky_open(); fleet_open();
     round_open(1,false,false);
 }
-player_joined :: (who:int) { seats[who]=0; }
+player_joined :: (who:int) { seats[who]=0; panel_join(who); }
 player_left :: (who:int) {
     if seats[who] && server_peers[seats[who]-1].who==who leave_game(*server_peers[seats[who]-1]);
-    seats[who]=0;
+    seats[who]=0; panel_admins[who]=false; watch_only[who]=false;
 }
 // Nobody comes into a match that has begun. They watch it until the next.
 seats_give :: () {
     for who:0..NET_SLOTS-1 {
-        if !players[who].connected || seats[who] || (net_round.phase>=ROUND_LIVE && !training_on) continue;
+        if !players[who].connected || seats[who] || watch_only[who] || (net_round.phase>=ROUND_LIVE && !training_on) continue;
         bot_make_room();
         for *p:server_peers if !p.session { if player_seat(p,who) seats[who]=cast(u32)it_index+1; break; }
     }
@@ -48,7 +48,8 @@ match_begin :: (size:u32,training:bool,freeplay:bool) { seats_clear(); round_ope
 
 // The engine hands over one input for each tick of the player. They are carried out below, in the order of the match.
 player_move :: (player:*Person,input:*Wish) {
-    who:=player-players.data; if !seats[who] return;
+    who:=player-players.data; watch_free[who]=input.free; if input.free watch_eye[who]=.{cast(float)input.eye_x/4,cast(float)input.eye_y/4,cast(float)input.eye_z/4};
+    if !seats[who] { if input.move.item.op==SPECTATE_OP watch_step(who,ifx input.move.item.entry==1 then -1 else 1); return; }
     peer:=*server_peers[seats[who]-1]; m:=input.move;
     if !peer.session || peer.newest-peer.ack>=NET_WINDOW-1 return;
     if !net_valid(m) { yaw:=peer.player.yaw; pitch:=peer.player.pitch; m=.{}; m.yaw=yaw; m.pitch=pitch; m.buttons=(peer.fighter.life&255)<<23; }
@@ -139,6 +140,7 @@ tell_all :: () {
     t.rounds=net_rounds; t.round_rows=net_round_rows;
     told_bags=net_bags; told_taken=field_taken;
     tell_breaks(); tell_doors();
+    tell_panel();
     for who:0..NET_SLOTS-1 if players[who].connected tell_own(who);
 }
 tell_serial,tell_broken,tell_door:u32;
@@ -162,16 +164,17 @@ tell_own :: (who:int) {
     o:=*told_own[who]; id:=seats[who]; o.own=id; o.waiting=!id; seen:=id; o.watching=false;
     if id { t:=spectated(id); if t { seen=t; o.watching=true; } }
     else {
-        o.watching=true; seen=o.id;
-        if !spectate_lives(seen) { seen=0; for *p:server_peers if p.session && p.fighter.hp>0 { seen=cast(u32)it_index+1; break; } }
+        o.watching=true; if !spectate_lives(watch_at[who]) watch_step(who,1); seen=watch_at[who];
     }
+    free:=o.watching && watch_free[who] && watch_roams(who); if free { players[who].position=watch_eye[who]; fleet_batch(*o.fleet,watch_eye[who].x,watch_eye[who].z,0); }
     o.id=seen; if !seen return;
     peer:=*server_peers[seen-1]; o.player=peer.player; o.fighter=peer.fighter; o.round=net_round_players[seen-1];
     if !o.watching round_owner(seen,*o.player,*o.round);
     car:=vehicle_ride(seen); row:=0; if car row=cast(int)car.id;
-    fleet_batch(*o.fleet,o.player.x,o.player.z,row);
+    eye:=Vector3.{o.player.x,o.player.ground+o.player.y,o.player.z}; if free eye=watch_eye[who];
+    fleet_batch(*o.fleet,eye.x,eye.z,row);
     if row o.cargo=fleet_cargo[row]; else o.cargo=.{};
-    players[who].position=.{o.player.x,o.player.ground+o.player.y,o.player.z};
+    players[who].position=eye;
     players[who].yaw=o.player.yaw; players[who].pitch=o.player.pitch;
 }
 looks_from :: (who:int)->Vector3 { return players[who].position; }

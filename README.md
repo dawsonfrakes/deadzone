@@ -18,7 +18,12 @@ Only whoever starts the game needs these files. Those who join get everything fr
 | T, Alt | camera, look around |
 | K, J, L | engine, horn, siren |
 | G, Y, O | keep going, emotes, hide the display |
+| P | the match, for admins |
 
-`world/`, `look/` and `sounds/` are made by the scripts in `.pack`, which the engine skips. The models, pictures, sounds, movements and the county were made for this package.
+**Running a match.** Whoever runs the server is an admin, and the page on **P** opens by itself on the airfield: kind of match, how many bots, who is on which team, who only watches, and START. Nothing starts before an admin says so, unless you choose BY ITSELF. Admins can make others admins there, or type `admin Name` in the console.
+
+**Watching.** When you are out, or only watch: the mouse buttons go to the next and the previous player, T changes between behind them, through their eyes and flying freely (Space and C go up and down, Shift is faster).
+
+`world/`, `look/` and `sounds/` are made by the scripts in `.pack`, which the engine skips. The models, pictures, movements and the county were made for this package, with public domain recordings and motion capture: [SOURCES.md](SOURCES.md) lists them all.
 
 License: [MIT](LICENSE)
