@@ -1,0 +1,6 @@
+# Every file stays exactly as it is
+* -text
+
+# Not in the zip for players
+.gitattributes export-ignore
+.pack export-ignore
